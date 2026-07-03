@@ -1,0 +1,28 @@
+{
+  "name": "OBD2Lib",
+  "version": "0.1.0",
+  "description": "ESP32 OBD-II over CAN (ISO 15765-4 transport, ISO 15765-2 for multi-frame) with an abstract CAN transport interface, so the PID/protocol layer is testable independent of the concrete CAN chip.",
+  "keywords": "obd2, obd-ii, can, can-bus, iso-tp, iso15765, esp32, automotive, telemetry",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/CHANGEME/OBD2Lib.git"
+  },
+  "authors": [
+    {
+      "name": "CHANGEME"
+    }
+  ],
+  "license": "MIT",
+  "frameworks": "arduino",
+  "platforms": "espressif32",
+  "export": {
+    "include": [
+      "src",
+      "examples",
+      "library.json",
+      "library.properties",
+      "README.md",
+      "LICENSE"
+    ]
+  }
+}
