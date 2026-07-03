@@ -5,11 +5,11 @@
   "keywords": "obd2, obd-ii, can, can-bus, iso-tp, iso15765, esp32, automotive, telemetry",
   "repository": {
     "type": "git",
-    "url": "https://github.com/CHANGEME/OBD2Lib.git"
+    "url": "https://github.com/BuvinduS/OBD2Lib.git"
   },
   "authors": [
     {
-      "name": "CHANGEME"
+      "name": "Buvindu Suraweera"
     }
   ],
   "license": "MIT",
