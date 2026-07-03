@@ -1,0 +1,95 @@
+#pragma once
+#include "OBDTransport.h"
+#include "OBDPids.h"
+
+namespace obd {
+
+enum class QueryState {
+    IDLE,       // no request in flight, ready to accept a new one
+    WAITING,    // request sent, waiting for a matching response frame
+    READY,      // response decoded and waiting in result_ for getResult()
+    TIMED_OUT,  // no matching response arrived within timeoutMs
+};
+
+// Single-frame-only OBD-II client over an abstract CAN transport.
+//
+// Handles the 5 core PIDs (RPM, speed, throttle, coolant temp, engine
+// load) via ISO 15765-4 single-frame request/response. VIN and anything
+// else requiring ISO-TP multi-frame reassembly is intentionally NOT
+// implemented yet -- see requestVIN() below.
+class OBD2 {
+public:
+    explicit OBD2(OBDTransport& transport) : transport_(transport) {}
+
+    // Initializes the underlying transport. Call once before any query.
+    bool begin() { return transport_.begin(); }
+
+    // ---- Blocking API ----
+    // Sends the request and spins calling update() until a response
+    // decodes or timeoutMs elapses. Convenient for bring-up/bench
+    // testing against a single PID. NOT what the eventual MQTT publisher
+    // loop should use for routine polling -- blocking ~50-200ms per PID
+    // (comparable round-trip order of magnitude to the ELM327 latency
+    // noted in lessons-learned.md, though the exact number here depends
+    // on the eventual CAN chip/bus) would stall IMU publishing and MQTT
+    // keepalive if called for every PID every loop. Use the non-blocking
+    // API for that.
+    bool queryPID(uint8_t pid, float& outValue, uint32_t timeoutMs = 1000);
+
+    // ---- Non-blocking API ----
+    // Starts a request for `pid`. Returns false immediately if a
+    // request is already in flight (state() != IDLE) or if `pid` isn't
+    // in the core PID table.
+    //
+    // Single-request-at-a-time by design for now -- a request queue
+    // would let the publisher fire off all 5 core PIDs without waiting
+    // for each to resolve, but there's no real timing data yet to size
+    // that against (no hardware in hand). Revisit once the publisher's
+    // actual loop timing is measurable; the state machine below is
+    // structured so adding a small FIFO of pendingPid_ entries later
+    // doesn't require reworking the parsing/timeout logic.
+    bool requestPID(uint8_t pid);
+
+    // Pumps the transport: drains any available CAN frames looking for
+    // a match to the pending request, and checks for timeout. Call this
+    // every loop() iteration regardless of whether a request is
+    // in-flight (harmless no-op when idle).
+    void update();
+
+    QueryState state() const { return state_; }
+
+    // Valid only when state() == READY. Copies the decoded value out
+    // and resets state to IDLE, ready for the next requestPID().
+    // Returns false (and leaves outValue untouched) if state() != READY.
+    bool getResult(float& outValue);
+
+    // ---- VIN (Mode 09 PID 02) ----
+    // NOT YET IMPLEMENTED. VIN is a 17-byte ASCII response that spans
+    // multiple CAN frames (ISO-TP: one First Frame + Consecutive
+    // Frames, with a Flow Control frame sent back to the ECU) -- none
+    // of which single-frame parsing handles. Signature is reserved now
+    // so publisher code (telemetry/vehicle/info, see mqtt-topics.md)
+    // can be written against a stable interface; body will assert/
+    // return false until ISO-TP multi-frame support lands.
+    bool requestVIN(char* outVin, size_t bufLen, uint32_t timeoutMs = 3000);
+
+private:
+    OBDTransport& transport_;
+    QueryState    state_ = QueryState::IDLE;
+    const OBDPidInfo* pendingInfo_ = nullptr;
+    float         result_ = 0.0f;
+    uint32_t      requestSentAtMs_ = 0;
+    uint32_t      timeoutMs_ = 1000;
+
+    bool sendRequestFrame(const OBDPidInfo& info);
+
+    // Checks whether `frame` is a valid single-frame positive response
+    // to `info`'s request, and decodes it into outValue if so. Returns
+    // false for anything that isn't a match (wrong PID, negative
+    // response 0x7F, multi-frame first-frame PCI, frame from outside
+    // the 0x7E8-0x7EF response range, etc) -- callers should keep
+    // draining frames rather than treat a non-match as an error.
+    bool tryParseResponse(const CANFrame& frame, const OBDPidInfo& info, float& outValue);
+};
+
+} // namespace obd
