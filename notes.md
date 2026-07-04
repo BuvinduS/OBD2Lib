@@ -22,3 +22,7 @@ Flow Control (FC) — this is the part that makes it fundamentally different fro
 Consecutive Frames (CF) — PCI high nibble 0x2, each carrying up to 7 more payload bytes with a rolling sequence number, until the announced length is reached
 
 That's why "VIN" and "ISO-TP multi-frame" are effectively the same work item wearing two names — VIN is the concrete thing in this project's scope that forces multi-frame to exist. The multi-frame machinery itself (FF/CF/FC reassembly) isn't VIN-specific — once it's built, it'll also be what any future non-core PID needing >7 bytes rides on — but VIN is the thing making it non-optional right now.
+
+---
+# CAN (ISO 11898) defines how to send an 8-byte frame over the bus.
+# ISO-TP (ISO 15765-2) defines how to package larger messages into those CAN frames.

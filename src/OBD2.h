@@ -64,13 +64,14 @@ public:
     bool getResult(float& outValue);
 
     // ---- VIN (Mode 09 PID 02) ----
-    // NOT YET IMPLEMENTED. VIN is a 17-byte ASCII response that spans
-    // multiple CAN frames (ISO-TP: one First Frame + Consecutive
-    // Frames, with a Flow Control frame sent back to the ECU) -- none
-    // of which single-frame parsing handles. Signature is reserved now
-    // so publisher code (telemetry/vehicle/info, see mqtt-topics.md)
-    // can be written against a stable interface; body will assert/
-    // return false until ISO-TP multi-frame support lands.
+    // Blocking-only for now (see OBD2.cpp for why): VIN is a multi-frame
+    // ISO-TP exchange (First Frame + Consecutive Frames, with a Flow
+    // Control frame we have to send back mid-exchange), a fundamentally
+    // different shape from the single request/single response the
+    // non-blocking state machine above is built around. Requires
+    // state() == IDLE -- can't run concurrently with a core-PID poll.
+    // Returns false (leaving outVin untouched) on timeout, a malformed/
+    // oversized response, or an out-of-sequence frame.
     bool requestVIN(char* outVin, size_t bufLen, uint32_t timeoutMs = 3000);
 
 private:
@@ -81,7 +82,14 @@ private:
     uint32_t      requestSentAtMs_ = 0;
     uint32_t      timeoutMs_ = 1000;
 
+    // Fixed-size ISO-TP reassembly buffer for requestVIN(). Sized for
+    // VIN's actual payload (mode+pid+NODI+17 ASCII chars = 20 bytes)
+    // with headroom, not dynamically allocated -- no heap use on the
+    // embedded target.
+    static constexpr size_t MAX_ISOTP_PAYLOAD = 32;
+
     bool sendRequestFrame(const OBDPidInfo& info);
+    bool sendModePidRequest(uint32_t canId, uint8_t mode, uint8_t pid);
 
     // Checks whether `frame` is a valid single-frame positive response
     // to `info`'s request, and decodes it into outValue if so. Returns
