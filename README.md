@@ -13,12 +13,22 @@ separate project repo and, longer-term, published independently.
 - [x] PID metadata table + decode formulas for the 5 core PIDs
       (RPM, speed, throttle position, coolant temp, engine load)
 - [x] ISO-TP single-frame request/response parsing
-- [ ] ISO-TP multi-frame (First Frame / Consecutive Frame / Flow Control)
-      — needed for VIN (Mode 09 PID 02) and the future `all_pids`
-      advanced-mode set
-- [ ] Concrete transport implementation (MCP2515 or ESP32 TWAI —
-      pending hardware decision)
-- [ ] `MockTransport` + unit tests under `test/`
+- [x] ISO-TP multi-frame (First Frame / Consecutive Frame / Flow
+      Control) — `requestVIN()`, Mode 09 PID 02
+- [x] PID support discovery (`querySupportedPIDs`, `isPidSupported`,
+      `checkCorePIDSupport`) — Mode 01 `0x00`/`0x20`/`0x40`... bitmask
+- [x] `MockTransport` (shipped in `src/transports/`)
+- [x] Unit tests: 21 tests across 3 PlatformIO native/Unity suites
+      (`test_parsing`, `test_isotp`, `test_pid_support`)
+- [x] `BasicPolling.ino` example (against `MockTransport`)
+- [x] `docs/ISO-TP-explained.md` — conceptual walkthrough of the
+      ISO 15765-2 frame types, grounded in this repo's own test bytes
+- [ ] `MCP2515Transport` — blocked on physical hardware arriving;
+      planned as a separate follow-up once hardware is in hand
+- [ ] DTC / Mode 03 / 06 / 07 / 0A — flagged as a possible future
+      extension only, not scheduled (see `architecture.md` §3.6 in the
+      main project). Mode 04 (clear DTCs) explicitly excluded — no
+      vehicle-write functionality planned.
 
 ## Design
 
@@ -30,6 +40,15 @@ own, and the protocol layer can be developed/tested with a mock
 transport before the physical CAN interface is finalized.
 
 See `src/OBD2.h` and `src/OBDTransport.h` for interface documentation.
+
+### Note for the future `MCP2515Transport` implementation
+
+Should be generic to "any MCP2515 over SPI," not hardcoded to one
+board's wiring: CS pin, interrupt pin, SPI bus, and CAN bitrate should
+all be constructor parameters rather than compiled-in constants. The
+actual pin numbers, crystal frequency (8MHz vs 16MHz breakout variants
+affect timing config), and OBD-II connector wiring are specific to the
+physical hardware and belong in that follow-up work, not in this file.
 
 ## Usage (PlatformIO)
 
