@@ -1,14 +1,10 @@
 # MCP2515 Bring-Up — Bench Test Progress
 
 Scratch tracking doc for `bench_test/`, not part of OBD2Lib itself.
-Purpose: hardware bring-up before building `MCP2515Transport`.
 
 ---
 
 ## Phase 1 — Raw SPI communication ✅ DONE
-
-**Goal:** confirm the ESP32-S3 can talk to the MCP2515 over raw SPI,
-independent of any CAN protocol logic or library.
 
 **Result:** `CANSTAT` reads `0x80` after reset (Configuration mode) —
 confirmed real hardware communication.
@@ -20,43 +16,89 @@ confirmed real hardware communication.
 | MOSI | 4  |
 | MISO | 5  |
 | CS   | 13 |
-| INT  | 15 (wired, **not yet verified**) |
+| INT  | 15 (wired, **still not SPI/interrupt-verified**) |
 
 **Note:** original wiring (MOSI-11, MISO-10) failed under the SPI
-peripheral specifically, despite passing plain GPIO digitalWrite/read
-and a wire-continuity loopback test. Root cause not fully identified —
-moved to GPIO 4/5 rather than debug further. Worth remembering if
-similar pin-specific SPI oddities show up again on this board.
+peripheral specifically, despite passing plain GPIO and wire-continuity
+tests. Root cause not identified — moved to GPIO 4/5.
 
 **Environment notes:**
-- Board enumerates as `/dev/ttyACM0`/`ttyACM1` — native USB-CDC via the
-  S3's built-in USB-Serial/JTAG, not a separate USB-UART chip.
-- Native USB-JTAG is hard-wired to GPIO19/20 — avoid assigning these
-  for anything else.
-- Manual RST press currently needed for serial monitor output to
-  appear after flashing — cosmetic annoyance, not investigated.
+- Board enumerates as `/dev/ttyACM*` — native USB-Serial/JTAG
+  (GPIO19/20 hard-wired, avoid reassigning).
+- Manual RST press needed for serial monitor output after flashing —
+  cosmetic, not investigated.
+- `native` PlatformIO env: use `pio test -e native`, not `pio run
+  -e native` — the latter fails to link (`main()`/`millis()` undefined)
+  because `src/` is a library with no entry point; this is expected.
+- A full `pio run -e esp32-s3-devkitc-1` **from the OBD2Lib root** also
+  fails to link (undefined `setup()`/`loop()`) for the same reason —
+  use `bench_test/` for any real linkable smoke test.
 
 ---
 
-## Phase 2 — Loopback mode (autowp/arduino-mcp2515) — NEXT
+## Phase 2 — Loopback mode (autowp/autowp-mcp2515) ✅ DONE
 
-**Goal:** configure the autowp library with the confirmed pins above,
-set bit-timing for the 8MHz crystal, enable internal loopback mode,
-send a CAN frame, verify it's received back — no live bus required.
+**Result:** configured 500kbps/8MHz, enabled internal loopback mode,
+sent a test frame (`ID=0x123`, `DE AD BE EF`), read it back — exact
+match. Proven at the raw autowp-library level, not through
+`MCP2515Transport` (that came after, see Phase 3).
 
-**Not started yet.**
+---
+
+## Phase 3 — `MCP2515Transport` implementation ✅ BUILT, PARTIALLY TESTED
+
+**Built:** `src/transports/MCP2515Transport.{h,cpp}` — concrete
+`OBDTransport`, thin wrapper around `autowp/autowp-mcp2515`. Lives in
+`namespace obd`, matches `OBDTransport`'s interface exactly (`begin()`,
+`sendFrame()`, `receiveFrame()`, `available()`). Bounds-checks `dlc`
+against 8 before any `memcpy`.
+
+**Tested:** constructed against real hardware (pins above), `begin()`
+returns `true` — confirms `reset()` → `setBitrate()` → `setNormalMode()`
+all succeed over real SPI.
+
+**NOT yet tested:** `sendFrame()`/`receiveFrame()`/`available()` through
+this class — no loopback-through-wrapper test was done (deliberate call
+— will test directly against real vehicle hardware instead once
+available, to avoid double work). This is the actual remaining gap
+before Phase 3 can be called fully proven.
+
+**Build config notes:**
+- `library.json` / library-root `platformio.ini`: add
+  `autowp/autowp-mcp2515` as a dependency; `native` env needs
+  `build_src_filter = +<*> -<transports/MCP2515Transport.cpp>` to skip
+  compiling this file (no `<SPI.h>`/`<mcp2515.h>` under `native`).
+- `bench_test/platformio.ini`: `lib_extra_dirs = ..` lets bench sketches
+  `#include "transports/MCP2515Transport.h"` directly from the parent
+  library.
 
 ---
 
-## Phase 3 — Build `MCP2515Transport`
+## Phase 4 — Real vehicle test — NOT STARTED (blocked on hardware access)
 
-Concrete `OBDTransport` implementation in OBD2Lib's `src/transports/`,
-built against the proven Phase 2 foundation. Not started.
+**Plan when resumed:**
+1. Wire CAN_H → OBD-II pin 6, CAN_L → pin 14. Leave termination jumper
+   (J1) **open** — vehicle already terminates the bus at both ends.
+2. Ignition on at minimum; engine running is the safer first attempt
+   in case this vehicle sleeps the bus with engine off.
+3. Exercise `MCP2515Transport`'s actual data path for the first time —
+   this doubles as the first real proof of `sendFrame`/`receiveFrame`/
+   `available`, since that was deliberately skipped in bench testing.
+4. If that works, wire `OBD2::begin()` against it and try a real
+   `queryPID()`.
 
----
+**Vehicle-type notes for that session:**
+- Hybrid: same connector/protocol, RPM may legitimately read 0 during
+  EV-only operation — not a fault.
+- PHEV: same as hybrid, just longer EV-only stretches. Let the ICE run
+  at least once before treating a stalled engine-PID query as broken.
+- Full EV: likely has a CAN bus/connector but is generally exempt from
+  the OBD-II emissions mandate — core PIDs (RPM, coolant temp, engine
+  load) may not resolve to anything meaningful. Not a target for this
+  library currently.
 
 ## Open item
 
-INT (GPIO 15) has not been SPI/interrupt-tested in isolation yet —
-verify before relying on it in Phase 2/3, given the GPIO 10/11 surprise
-in Phase 1.
+INT (GPIO 15) still not SPI/interrupt-tested in isolation. Not blocking
+Phase 4 (polling-based `available()` doesn't need it) — revisit only if
+polling overhead becomes a real problem on real hardware.
