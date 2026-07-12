@@ -47,7 +47,7 @@ bool OBD2::tryParseResponse(const CANFrame& frame, const OBDPidInfo& info, float
     }
 
     const uint8_t pci = frame.data[0];
-    const uint8_t frameType = (pci >> 4) & 0x0F;  // The >> 4 operator shifts all bits 4 places to the right. Then & 0x0F (bitwise AND) masks off anything except the lowest four bits.
+    const uint8_t frameType = (pci >> 4) & 0x0F;
     if (frameType != 0x0) {
         // Not a single frame (0x1/0x2/0x3 = first/consecutive/flow-control
         // frame of a multi-frame ISO-TP message). We don't handle those
@@ -220,7 +220,7 @@ bool OBD2::requestVIN(char* outVin, size_t bufLen, uint32_t timeoutMs) {
         }
 
         if (!haveFirstFrame && frameType == ISOTP_TYPE_FF) {
-            expectedLen = static_cast<uint16_t>(((pci & 0x0F) << 8) | frame.data[1]); // packs everything in to 12 bits.
+            expectedLen = static_cast<uint16_t>(((pci & 0x0F) << 8) | frame.data[1]);
             if (expectedLen < 3 || expectedLen > MAX_ISOTP_PAYLOAD) {
                 return false; // malformed or larger than we're willing to buffer
             }
@@ -289,6 +289,86 @@ bool OBD2::requestVIN(char* outVin, size_t bufLen, uint32_t timeoutMs) {
     }
 
     return false; // timed out
+}
+
+bool OBD2::querySupportedPIDs(uint8_t rangeStartPid, uint32_t& outBitmask, uint32_t timeoutMs) {
+    if (state_ != QueryState::IDLE) {
+        return false; // don't collide with an in-flight core-PID poll
+    }
+    if (!sendModePidRequest(OBD_FUNCTIONAL_REQUEST_ID, MODE_CURRENT_DATA, rangeStartPid)) {
+        return false;
+    }
+
+    const uint32_t deadline = millis() + timeoutMs;
+    while (millis() < deadline) {
+        CANFrame frame;
+        if (!transport_.receiveFrame(frame)) {
+            continue;
+        }
+        if (frame.id < OBD_RESPONSE_ID_MIN || frame.id > OBD_RESPONSE_ID_MAX) {
+            continue;
+        }
+        if (frame.dlc < 1) {
+            continue;
+        }
+
+        const uint8_t pci = frame.data[0];
+        const uint8_t frameType = (pci >> 4) & 0x0F;
+        if (frameType != ISOTP_TYPE_SF) {
+            continue; // a 4-byte bitmask always fits in a single frame
+        }
+        const uint8_t payloadLen = pci & 0x0F;
+        if (payloadLen != 6) { // mode + pid + 4 bitmask bytes
+            continue;
+        }
+        if (frame.data[1] != (MODE_CURRENT_DATA | 0x40) || frame.data[2] != rangeStartPid) {
+            continue; // response to a different query -- keep waiting
+        }
+
+        outBitmask = (static_cast<uint32_t>(frame.data[3]) << 24) |
+                     (static_cast<uint32_t>(frame.data[4]) << 16) |
+                     (static_cast<uint32_t>(frame.data[5]) << 8)  |
+                      static_cast<uint32_t>(frame.data[6]);
+        return true;
+    }
+
+    return false; // timed out
+}
+
+bool OBD2::isPidSupported(uint8_t rangeStartPid, uint32_t bitmask, uint8_t pid) {
+    // Valid range is (rangeStartPid, rangeStartPid + 32] -- e.g. for
+    // rangeStartPid=0x00, that's PIDs 0x01 through 0x20 inclusive.
+    // uint16_t math avoids overflow when rangeStartPid is near 0xE0.
+    const uint16_t upperBound = static_cast<uint16_t>(rangeStartPid) + 32;
+    if (pid <= rangeStartPid || pid > upperBound) {
+        return false;
+    }
+    // PID (rangeStartPid+1) is the MSB of the 32-bit value, PID
+    // (rangeStartPid+32) is the LSB -- standard SAE J1979 bit ordering.
+    const uint8_t offset = pid - rangeStartPid;       // 1..32
+    const uint8_t shiftFromLSB = 32 - offset;         // 31..0
+    return (bitmask >> shiftFromLSB) & 0x1u;
+}
+
+bool OBD2::checkCorePIDSupport(uint8_t& outUnsupportedMask, uint32_t timeoutMs) {
+    static_assert(CORE_PID_COUNT <= 8, "outUnsupportedMask is a uint8_t -- widen it if CORE_PIDS grows past 8 entries");
+
+    uint32_t bitmask = 0;
+    // Assumes every CORE_PIDS entry falls within PID_SUPPORTED_01_20's
+    // range (0x01-0x20) -- true for all 5 today. If a future PID is
+    // added above 0x20, this needs a second querySupportedPIDs() call
+    // against the appropriate range for that entry.
+    if (!querySupportedPIDs(PID_SUPPORTED_01_20, bitmask, timeoutMs)) {
+        return false;
+    }
+
+    outUnsupportedMask = 0;
+    for (size_t i = 0; i < CORE_PID_COUNT; ++i) {
+        if (!isPidSupported(PID_SUPPORTED_01_20, bitmask, CORE_PIDS[i].pid)) {
+            outUnsupportedMask |= static_cast<uint8_t>(1u << i);
+        }
+    }
+    return true;
 }
 
 } // namespace obd

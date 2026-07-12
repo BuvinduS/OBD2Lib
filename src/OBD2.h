@@ -74,6 +74,33 @@ public:
     // oversized response, or an out-of-sequence frame.
     bool requestVIN(char* outVin, size_t bufLen, uint32_t timeoutMs = 3000);
 
+    // ---- PID support discovery ----
+    // Queries which of the next 32 PIDs after `rangeStartPid` the ECU
+    // actually supports (e.g. rangeStartPid = PID_SUPPORTED_01_20 ->
+    // learn support for PIDs 0x01-0x20, which covers all 5 core PIDs).
+    // Blocking, same reasoning as requestVIN() -- single request/single
+    // response, but doesn't fit the non-blocking state machine's
+    // float-decode shape. Requires state() == IDLE.
+    bool querySupportedPIDs(uint8_t rangeStartPid, uint32_t& outBitmask, uint32_t timeoutMs = 1000);
+
+    // Bit math helper: given a bitmask from querySupportedPIDs() and the
+    // rangeStartPid it was queried with, is `pid` supported? Returns
+    // false if `pid` isn't actually in that bitmask's range (e.g. asking
+    // about PID 0x25 against a bitmask queried with rangeStartPid=0x00).
+    static bool isPidSupported(uint8_t rangeStartPid, uint32_t bitmask, uint8_t pid);
+
+    // Convenience wrapper: queries PID_SUPPORTED_01_20 once and checks
+    // it against every entry in CORE_PIDS (all 5 currently fall within
+    // that range -- see note in OBD2.cpp if that ever changes). Returns
+    // false only if the underlying query itself fails (timeout/no
+    // response) -- a vehicle simply not supporting some core PIDs is a
+    // valid result, reported via outUnsupportedMask, not a failure.
+    //
+    // outUnsupportedMask: bit i (matching CORE_PIDS[i], e.g. bit 0 ->
+    // CORE_PIDS[0]) is set if that PID is NOT supported by this vehicle.
+    // A uint8_t is plenty of bits for the current 5-entry table.
+    bool checkCorePIDSupport(uint8_t& outUnsupportedMask, uint32_t timeoutMs = 1000);
+
 private:
     OBDTransport& transport_;
     QueryState    state_ = QueryState::IDLE;

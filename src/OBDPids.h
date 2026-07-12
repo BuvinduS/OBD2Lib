@@ -16,6 +16,17 @@ constexpr uint8_t PID_SPEED        = 0x0D;
 constexpr uint8_t PID_THROTTLE     = 0x11;
 constexpr uint8_t PID_VIN          = 0x02; // under Mode 09 -- multi-frame, see note below
 
+// "PIDs supported" queries -- each returns a 4-byte bitmask covering the
+// NEXT 32 PIDs (query 0x00 -> learn support for PIDs 0x01-0x20, query
+// 0x20 -> learn support for 0x21-0x40, and so on). All 5 core PIDs fall
+// within 0x01-0x20, so PID_SUPPORTED_01_20 alone covers this library's
+// current scope -- the rest are declared for when the PID table grows
+// past that range (see OBD2::querySupportedPIDs / isPidSupported).
+constexpr uint8_t PID_SUPPORTED_01_20 = 0x00;
+constexpr uint8_t PID_SUPPORTED_21_40 = 0x20;
+constexpr uint8_t PID_SUPPORTED_41_60 = 0x40;
+constexpr uint8_t PID_SUPPORTED_61_80 = 0x60;
+
 // Decode functions take the raw A/B/... data bytes from a positive
 // response (i.e. the bytes *after* the echoed mode+pid -- see
 // OBD2::tryParseResponse for exactly where these come from) and return
