@@ -47,7 +47,7 @@ bool OBD2::tryParseResponse(const CANFrame& frame, const OBDPidInfo& info, float
     }
 
     const uint8_t pci = frame.data[0];
-    const uint8_t frameType = (pci >> 4) & 0x0F;
+    const uint8_t frameType = (pci >> 4) & 0x0F;  // The >> 4 operator shifts all bits 4 places to the right. Then & 0x0F (bitwise AND) masks off anything except the lowest four bits.
     if (frameType != 0x0) {
         // Not a single frame (0x1/0x2/0x3 = first/consecutive/flow-control
         // frame of a multi-frame ISO-TP message). We don't handle those
@@ -220,7 +220,7 @@ bool OBD2::requestVIN(char* outVin, size_t bufLen, uint32_t timeoutMs) {
         }
 
         if (!haveFirstFrame && frameType == ISOTP_TYPE_FF) {
-            expectedLen = static_cast<uint16_t>(((pci & 0x0F) << 8) | frame.data[1]);
+            expectedLen = static_cast<uint16_t>(((pci & 0x0F) << 8) | frame.data[1]); // packs everything in to 12 bits.
             if (expectedLen < 3 || expectedLen > MAX_ISOTP_PAYLOAD) {
                 return false; // malformed or larger than we're willing to buffer
             }
