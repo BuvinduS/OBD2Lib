@@ -15,6 +15,9 @@
   "license": "MIT",
   "frameworks": "arduino",
   "platforms": "espressif32",
+  "dependencies": {
+    "autowp/autowp-mcp2515": "^1.0.3"
+  },
   "export": {
     "include": [
       "src",
