@@ -371,4 +371,13 @@ bool OBD2::checkCorePIDSupport(uint8_t& outUnsupportedMask, uint32_t timeoutMs) 
     return true;
 }
 
+bool OBD2::clearTimeout() {
+    if (state_ != QueryState::TIMED_OUT) {
+        return false;
+    }
+    state_ = QueryState::IDLE;
+    pendingInfo_ = nullptr;
+    return true;
+}
+
 } // namespace obd

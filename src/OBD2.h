@@ -101,6 +101,10 @@ public:
     // A uint8_t is plenty of bits for the current 5-entry table.
     bool checkCorePIDSupport(uint8_t& outUnsupportedMask, uint32_t timeoutMs = 1000);
 
+    // Recovers from a timed-out request, returning to IDLE so the next
+    // requestPID() can proceed. No-op (returns false) if state() != TIMED_OUT.
+    bool clearTimeout();
+
 private:
     OBDTransport& transport_;
     QueryState    state_ = QueryState::IDLE;
